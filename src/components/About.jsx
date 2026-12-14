@@ -9,16 +9,17 @@ export default function About() {
         <p className="text-stone-700 text-base leading-relaxed">
           I'm a Solutions Engineer at{' '}
           <span className="text-stone-900 font-medium">NoTraffic</span>, a Series C AI
-          mobility startup. I sit between the agency and our product: I run the
-          technical side of demos, review specs, and show agencies what AI signal
-          control will actually do on their corridor before they commit to it.
+          mobility startup. I sit between local city agencies, state departments of
+          transportation, and our product. I run the technical side of demos, review
+          specs, and show agencies what AI traffic signal control can actually do
+          before they commit to it.
         </p>
         <p className="text-stone-600 leading-relaxed">
           Before this I was on the deployment side as a Signal Optimization Engineer,
           taking a control algorithm that works in a model and making it survive contact
-          with real hardware, real agencies, and real streets. That meant running
+          with real hardware and real agencies. That meant running
           stakeholder workshops, building SUMO microsimulation models, tuning the
-          optimization algorithm at the control unit, and delivering the before and
+          optimization algorithm, and delivering the before and
           after numbers that prove it worked. So when an agency asks a hard question on
           a call, I've usually seen the answer in the field.
         </p>

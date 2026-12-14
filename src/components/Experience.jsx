@@ -8,8 +8,8 @@ const jobs = [
     location: 'Atlanta, GA',
     current: true,
     bullets: [
-      "Technical lead on Optimization Mode deals. I join discovery calls and demos with state DOTs, cities, and resellers, scope the corridor, and answer spec reviews clause by clause so the agency knows exactly what we can and can't do before they buy.",
-      'Built a sales opportunity report that runs on detection data agencies already have from us. It pulls the unit logs, finds the side streets getting left behind and the green time going unused, and turns it into a short optimization recommendation the sales team can bring to the first meeting.',
+      "Technical lead on Optimization Mode deals. I join discovery calls and demos with state DOTs and cities, scope the corridor, and answer spec reviews clause by clause so the agency knows exactly what we can and can't do before they buy.",
+      'Built a sales opportunity report that pulls from NVIDIA Jetson logs, finds the side streets getting left behind and the green time going unused, and turns it into a short optimization recommendation the sales team can bring to the first meeting.',
       "Make the technical content the sales team uses: Optimization Mode and cybersecurity explainer videos, an Optimization deep dive deck, and a webinar for UT Knoxville's Center for Transportation Research on how AI detection and signal control work at the intersection.",
     ],
     tags: ['Pre-Sales Engineering', 'Spec Reviews', 'Technical Demos', 'Sales Enablement', 'Agency Training', 'Claude Code'],

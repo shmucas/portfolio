@@ -70,9 +70,25 @@ const projects = [
   },
 ]
 
+// Soft amber glow that follows the cursor across a card.
+function trackSpotlight(e) {
+  const r = e.currentTarget.getBoundingClientRect()
+  e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`)
+  e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`)
+}
+
 function ProjectCard({ project, onDemo }) {
   return (
-    <div className="border border-stone-200 bg-white rounded-xl p-5 shadow-sm shadow-stone-900/5 hover:border-amber-300 hover:shadow-md transition-all duration-200">
+    <div
+      onMouseMove={trackSpotlight}
+      className="group/card relative border border-stone-200 bg-white rounded-xl p-5 shadow-sm shadow-stone-900/5 hover:border-amber-300 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-xl opacity-0 group-hover/card:opacity-100 transition-opacity duration-300"
+        style={{ background: 'radial-gradient(360px circle at var(--mx) var(--my), rgb(253 230 138 / 0.35), transparent 60%)' }}
+      />
+      <div className="relative">
       {project.lead && project.demo && (
         <button
           onClick={() => onDemo(project)}
@@ -135,6 +151,7 @@ function ProjectCard({ project, onDemo }) {
       <p className="font-mono text-[11px] tracking-wider text-stone-500 break-words">
         {project.tags.join(' · ')}
       </p>
+      </div>
     </div>
   )
 }

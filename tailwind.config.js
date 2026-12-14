@@ -8,6 +8,7 @@ export default {
       },
       fontFamily: {
         sans: ['DM Sans', 'system-ui', '-apple-system', 'sans-serif'],
+        hand: ['Caveat', 'cursive'],
         mono: ['DM Mono', 'Fira Code', 'Courier New', 'monospace'],
       },
     },
