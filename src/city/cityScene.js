@@ -22,15 +22,16 @@ const NORTH_END = zOf(COUNT - 1) - 24
 const BOUNDS = { minX: -LOT_X - LOT_HALF, maxX: LOT_X + LOT_HALF, minZ: NORTH_END + 1, maxZ: SOUTH_END - 1 }
 
 const COLORS = {
-  ground: '#ebe5d8',
-  road: '#d3ccbf',
-  line: '#fbbf24',
-  paint: '#fafaf9',
+  sky: '#2a2438',
+  ground: '#3b3631',
+  road: '#26231f',
+  line: '#f59e0b',
+  paint: '#d6d3d1',
   housing: '#1c1917',
   lit: { R: '#ff3b4f', Y: '#ffc21a', G: '#22e39a' },
   dim: { R: '#4a1d24', Y: '#4a3a12', G: '#123a2c' },
 }
-const BUILDING_COLORS = ['#fafaf9', '#f5f5f4', '#e7e5e4', '#fde68a', '#fef3c7', '#d6d3d1', '#fed7aa', '#ecfccb']
+const BUILDING_COLORS = ['#57534e', '#44403c', '#78716c', '#4b4453', '#5b4a3f', '#3f4a4f', '#6b5d52', '#4a4038']
 const NPC_COLORS = ['#0ea5e9', '#10b981', '#f43f5e', '#57534e', '#e7e5e4', '#a855f7']
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -114,6 +115,35 @@ function groundText(text, { color, width, height, weight = 700, font = 'DM Sans'
   return new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
 }
 
+// A vertical sign: text on a colored panel.
+function signMaterial(text, { bg, fg, width, height, border = false }) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = Math.round((512 * height) / width)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  if (border) {
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 6
+    ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16)
+  }
+  let size = canvas.height * 0.62
+  ctx.font = `700 ${size}px "DM Sans", sans-serif`
+  while (ctx.measureText(text).width > canvas.width * 0.88 && size > 8) {
+    size -= 2
+    ctx.font = `700 ${size}px "DM Sans", sans-serif`
+  }
+  ctx.fillStyle = fg
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + size * 0.05)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 8
+  return new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false })
+}
+
 function makeCar(color) {
   const car = new THREE.Group()
   const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...extra })
@@ -129,7 +159,7 @@ function makeCar(color) {
   const lightGeo = new THREE.BoxGeometry(0.38, 0.2, 0.06)
   const tailMat = new THREE.MeshBasicMaterial({ color: '#be123c' })
   for (const x of [-0.6, 0.6]) {
-    const head = new THREE.Mesh(lightGeo, new THREE.MeshBasicMaterial({ color: '#fef9c3' }))
+    const head = new THREE.Mesh(lightGeo, new THREE.MeshBasicMaterial({ color: '#fffbe6', toneMapped: false }))
     head.position.set(x, 0.7, 1.91)
     const tail = new THREE.Mesh(lightGeo, tailMat)
     tail.position.set(x, 0.7, -1.91)
@@ -171,7 +201,7 @@ function makeHead() {
     ['Y', 0],
     ['G', -0.82],
   ].forEach(([key, y]) => {
-    const lens = new THREE.Mesh(lensGeo, new THREE.MeshBasicMaterial({ color: COLORS.dim[key] }))
+    const lens = new THREE.Mesh(lensGeo, new THREE.MeshBasicMaterial({ color: COLORS.dim[key], toneMapped: false }))
     lens.position.set(0, y, 0.36)
     const visor = new THREE.Mesh(visorGeo, visorMat)
     visor.rotation.x = Math.PI / 2
@@ -191,6 +221,29 @@ function setHead(head, state) {
   for (const key of ['R', 'Y', 'G']) {
     head.userData.lamps[key].material.color.set(key === state ? COLORS.lit[key] : COLORS.dim[key])
   }
+}
+
+// Facade with a grid of windows, some lit. Used as color + emissive map so lit
+// windows glow at dusk.
+function windowTexture(seed) {
+  const rand = mulberry(seed)
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 128
+  const ctx = c.getContext('2d')
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, 128, 128)
+  for (let gx = 0; gx < 4; gx++) {
+    for (let gy = 0; gy < 4; gy++) {
+      const lit = rand() < 0.38
+      ctx.fillStyle = lit ? ['#fde68a', '#fcd34d', '#fef3c7'][(rand() * 3) | 0] : '#1c1917'
+      ctx.fillRect(gx * 32 + 8, gy * 32 + 8, 16, 18)
+    }
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  return tex
 }
 
 function buildWorld(scene) {
@@ -221,8 +274,28 @@ function buildWorld(scene) {
   }
 
   const rand = mulberry(11)
-  const blockMats = BUILDING_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }))
-  const pick = () => blockMats[(rand() * blockMats.length) | 0]
+  const windowTex = [windowTexture(3), windowTexture(7), windowTexture(19)]
+  const roofMats = BUILDING_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }))
+  // Each building gets its own facade material so windows tile to its size.
+  const pick = (w, h, d) => {
+    const i = (rand() * BUILDING_COLORS.length) | 0
+    const base = windowTex[(rand() * windowTex.length) | 0]
+    const face = (span) => {
+      const t = base.clone()
+      t.repeat.set(Math.max(1, Math.round(span / 3)) / 4, Math.max(1, Math.round(h / 3)) / 4)
+      t.needsUpdate = true
+      return new THREE.MeshStandardMaterial({
+        color: BUILDING_COLORS[i],
+        roughness: 0.85,
+        emissive: '#ffffff',
+        emissiveMap: t,
+        emissiveIntensity: 0.9,
+      })
+    }
+    const fx = face(d)
+    const fz = face(w)
+    return [fx, fx, roofMats[i], roofMats[i], fz, fz]
+  }
 
   for (let k = 0; k < COUNT; k++) {
     const z = zOf(k)
@@ -255,13 +328,32 @@ function buildWorld(scene) {
     scene.add(flat(LOT_HALF * 2, 0.25, border, x, z + LOT_HALF, 0.02))
     const label = flat(12, 3, groundText(d.label.toUpperCase(), { color: d.color, width: 12, height: 3 }), x - d.side * 1.5, z + 2.4, 0.03)
     scene.add(label)
-    const bldMat = new THREE.MeshStandardMaterial({ color: '#fafaf9', roughness: 0.7 })
+    const bldMat = new THREE.MeshStandardMaterial({ color: '#e7e5e4', roughness: 0.7 })
     const bx = x + d.side * (LOT_HALF - 2.6)
     addBox(4.6, 4.2, 11, bx, z - 1.5, bldMat)
     const roof = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.35, 11.3), new THREE.MeshStandardMaterial({ color: d.color }))
     roof.position.set(bx, 4.35, z - 1.5)
     roof.castShadow = true
     scene.add(roof)
+    // Lit sign on the building, facing the car as it pulls in.
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(9, 2.2),
+      signMaterial(d.label.toUpperCase(), { bg: d.color, fg: '#ffffff', width: 9, height: 2.2 })
+    )
+    sign.position.set(bx - d.side * 2.35, 2.6, z - 1.5)
+    sign.rotation.y = d.side < 0 ? Math.PI / 2 : -Math.PI / 2
+    scene.add(sign)
+    // Green street-name blade on the corner, readable on the approach.
+    const bladePole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4.6, 6), new THREE.MeshStandardMaterial({ color: '#57534e' }))
+    const px = d.side * 7.5
+    const pz = z + ROAD_W / 2 + 1.2
+    bladePole.position.set(px, 2.3, pz)
+    const blade = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.2, 1),
+      signMaterial(`${d.side < 0 ? '← ' : ''}${d.street}${d.side > 0 ? ' →' : ''}`, { bg: '#166534', fg: '#ffffff', width: 5.2, height: 1, border: true })
+    )
+    blade.position.set(px, 4.3, pz + 0.12)
+    scene.add(bladePole, blade)
 
     // Street name painted on the side street, read on the way in.
     const arrow = d.side < 0 ? '← ' : ''
@@ -280,9 +372,9 @@ function buildWorld(scene) {
         const cx = x0 + cw * (c + 0.5)
         const cz = z0 + rh * (r + 0.5)
         if (rand() < 0.22) {
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1, 6), new THREE.MeshStandardMaterial({ color: '#a8a29e' }))
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1, 6), new THREE.MeshStandardMaterial({ color: '#57534e' }))
           trunk.position.set(cx, 0.5, cz)
-          const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3, 7), new THREE.MeshStandardMaterial({ color: ['#6ee7b7', '#34d399', '#a7f3d0'][(rand() * 3) | 0], flatShading: true }))
+          const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3, 7), new THREE.MeshStandardMaterial({ color: ['#166534', '#15803d', '#14532d'][(rand() * 3) | 0], flatShading: true }))
           leaves.position.set(cx, 2.4, cz)
           trunk.castShadow = leaves.castShadow = true
           scene.add(trunk, leaves)
@@ -291,7 +383,8 @@ function buildWorld(scene) {
         }
         const w = cw * (0.72 + rand() * 0.2)
         const d = rh * (0.72 + rand() * 0.2)
-        addBox(w, 1.8 + rand() * rand() * maxH, d, cx, cz, pick())
+        const h = 3 + rand() * rand() * maxH * 1.8
+        addBox(w, h, d, cx, cz, pick(w, h, d))
       }
     }
   }
@@ -345,10 +438,10 @@ function buildSignals(scene) {
       pole.castShadow = arm.castShadow = true
       const head = makeHead()
       head.position.set(ap.head[0], 4.2, ap.head[1])
-      // Tip the head back a little so its three lenses read from the bird's-eye camera.
+      // Tip the head down slightly toward approaching drivers.
       head.rotation.order = 'YXZ'
       head.rotation.y = ap.face
-      head.rotation.x = -0.55
+      head.rotation.x = -0.12
       scene.add(pole, arm, head)
       sg.heads.push({ head, axis: ap.axis })
 
@@ -393,17 +486,20 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.05
   renderer.domElement.style.display = 'block'
   renderer.domElement.style.touchAction = 'none'
   container.appendChild(renderer.domElement)
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(COLORS.ground)
-  scene.add(new THREE.HemisphereLight('#fffbeb', '#d6d3d1', 1.7))
-  const sun = new THREE.DirectionalLight('#fff7ed', 2.1)
+  scene.background = new THREE.Color(COLORS.sky)
+  scene.fog = new THREE.Fog(COLORS.sky, 45, 150)
+  scene.add(new THREE.HemisphereLight('#8b7fb0', '#2a2420', 1.15))
+  const sun = new THREE.DirectionalLight('#ffb27a', 1.6)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
-  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 140 })
+  Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 1, far: 160 })
   sun.shadow.bias = -0.0006
   scene.add(sun, sun.target)
 
@@ -426,7 +522,6 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     waiting: false,
   }
   scene.add(player.mesh)
-  const input = { up: false, down: false }
 
   // Background traffic on the avenue.
   const npcs = NPC_COLORS.map((c, i) => {
@@ -437,8 +532,7 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     return { mesh, dir, x: dir < 0 ? LANE : -LANE, z: NORTH_END + 8 + i * 18, v: 0 }
   })
 
-  const camera = new THREE.PerspectiveCamera(38, 1, 1, 400)
-  const camTarget = player.pos.clone()
+  const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 300)
 
   const resize = () => {
     const w = container.clientWidth
@@ -513,7 +607,8 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
       const k = nextK()
       const auto = player.autopilot
       if (auto && k === auto.k) player.queued = auto.side
-      const want = auto ? 15 : input.up ? 18 : 0
+      // The car always cruises; the driver only picks turns.
+      const want = auto ? 16 : 12
       let room = Infinity
 
       if (k !== null) {
@@ -536,8 +631,7 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
         }
       }
 
-      if (input.down && !auto) player.v = Math.max(0, player.v - 34 * dt)
-      else approach(want, room, dt)
+      approach(want, room, dt)
       player.pos.z -= player.v * dt
       player.yaw = Math.PI
 
@@ -561,6 +655,7 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
         setTimeout(() => {
           player.pos.set(LANE, 0, START_Z)
           player.mode = 'avenue'
+          camYaw = Math.PI
           snapCamera = true
           renderer.domElement.style.opacity = '1'
         }, 300)
@@ -601,12 +696,12 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
       }
     } else if (player.mode === 'parked') {
       player.v = 0
-      if (input.up || (player.autopilot && player.autopilot.id !== player.dest?.id)) startLeaving()
+      if (player.autopilot && player.autopilot.id !== player.dest?.id) startLeaving()
     }
 
     player.mesh.position.copy(player.pos)
     player.mesh.rotation.y = player.yaw
-    player.mesh.userData.tailMat.color.set(player.waiting || input.down ? '#ff2d55' : '#be123c')
+    player.mesh.userData.tailMat.color.set(player.waiting ? '#ff2d55' : '#be123c')
     for (const w of player.mesh.userData.wheels) w.rotation.x += (player.v * dt) / 0.4
   }
 
@@ -620,7 +715,7 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
         const inside = Math.abs(player.pos.x - cx) < w / 2 && Math.abs(player.pos.z - cz) < d / 2
         const toward = fx * zn.dir[0] + fz * zn.dir[1] > 0.4
         const on = inside && toward
-        zn.mesh.material.opacity += ((on ? 0.38 : 0) - zn.mesh.material.opacity) * 0.2
+        zn.mesh.material.opacity += ((on ? 0.22 : 0) - zn.mesh.material.opacity) * 0.2
         if (on && !(sg.phase === zn.axis && sg.sub === 'G')) sg.call[zn.axis] = true
       }
     }
@@ -676,21 +771,34 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     }
   }
 
-  // GTA-style bird's-eye camera, kept a little ahead of the car so the next block is in view.
+  // Chase camera behind and above the car, like an open-world driving game.
+  // In a lot it rises a little so the lot's building doesn't block the view.
   let snapCamera = true
+  let camYaw = player.yaw
+  const camPos = new THREE.Vector3()
+  const camLook = new THREE.Vector3()
   const placeCamera = (dt) => {
-    const ahead = player.mode === 'parked' ? 0 : 7 + player.v * 0.3
-    const look = player.pos.clone().add(new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).multiplyScalar(ahead))
+    const inLot = player.mode === 'parked' || (player.mode === 'entering' && player.path && player.s > player.path.total - 14)
+    const k = snapCamera ? 1 : Math.min(1, dt * 3.2)
+    camYaw += wrapAngle(player.yaw - camYaw) * k
+    const fx = Math.sin(camYaw)
+    const fz = Math.cos(camYaw)
+    const dist = inLot ? 9 : 10.5 + player.v * 0.12
+    const height = inLot ? 8.5 : 5.2
+    const want = new THREE.Vector3(player.pos.x - fx * dist, height, player.pos.z - fz * dist)
+    const look = new THREE.Vector3(player.pos.x + fx * 7, 1.4, player.pos.z + fz * 7)
     if (snapCamera) {
-      camTarget.copy(look)
+      camPos.copy(want)
+      camLook.copy(look)
       snapCamera = false
-    } else camTarget.lerp(look, Math.min(1, dt * 2.5))
-    const narrow = clamp(1.4 / camera.aspect, 1, 2)
-    const height = (44 + player.v * 0.5) * narrow
-    camera.position.set(camTarget.x, height, camTarget.z + height * 0.3)
-    camera.lookAt(camTarget.x, 0, camTarget.z)
-    sun.position.set(camTarget.x + 25, 50, camTarget.z + 15)
-    sun.target.position.set(camTarget.x, 0, camTarget.z)
+    } else {
+      camPos.lerp(want, Math.min(1, dt * 4))
+      camLook.lerp(look, Math.min(1, dt * 6))
+    }
+    camera.position.copy(camPos)
+    camera.lookAt(camLook)
+    sun.position.set(player.pos.x - 40, 38, player.pos.z + 10)
+    sun.target.position.set(player.pos.x + fx * 20, 0, player.pos.z + fz * 20)
   }
 
   for (let i = 0; i < 120; i++) {
@@ -729,11 +837,6 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
 
   return {
     setInput(key, down) {
-      if (key === 'up' || key === 'down') {
-        input[key] = down
-        if (down) player.autopilot = null
-        return
-      }
       if (!down || player.mode !== 'avenue') return
       // Left/right signals the turn at the next intersection; press again to cancel.
       player.autopilot = null

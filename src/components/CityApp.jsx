@@ -21,10 +21,6 @@ const SECTIONS = {
 }
 
 const KEYS = {
-  ArrowUp: 'up',
-  KeyW: 'up',
-  ArrowDown: 'down',
-  KeyS: 'down',
   ArrowLeft: 'left',
   KeyA: 'left',
   ArrowRight: 'right',
@@ -42,7 +38,7 @@ const byId = (id) => DESTINATIONS.find((d) => d.id === id)
 
 function Kbd({ children }) {
   return (
-    <kbd className="inline-flex h-5 min-w-5 px-1 items-center justify-center rounded border border-stone-300 bg-white text-[10px] text-stone-700 shadow-sm">
+    <kbd className="inline-flex h-5 min-w-5 px-1 items-center justify-center rounded border border-white/30 bg-white/10 text-[10px] text-white">
       {children}
     </kbd>
   )
@@ -107,7 +103,7 @@ export default function CityApp() {
       const key = KEYS[e.code]
       if (!key || !sceneRef.current || e.target.closest?.('input, textarea')) return
       e.preventDefault()
-      if (down && e.repeat && (key === 'left' || key === 'right')) return
+      if (e.repeat) return
       sceneRef.current.setInput(key, down)
     }
     const keydown = onKey(true)
@@ -128,6 +124,7 @@ export default function CityApp() {
   // Without a city (no WebGL), a deep link still opens its section.
   useEffect(() => {
     if (!failed) return
+    setDirOpen(true)
     const hash = window.location.hash.slice(1)
     if (byId(hash)) setOpen(hash)
   }, [failed])
@@ -148,15 +145,6 @@ export default function CityApp() {
     else sceneRef.current.goto(id)
   }
 
-  const input = (key) => ({
-    onPointerDown: (e) => {
-      e.preventDefault()
-      sceneRef.current?.setInput(key, true)
-    },
-    onPointerUp: () => sceneRef.current?.setInput(key, false),
-    onPointerLeave: () => sceneRef.current?.setInput(key, false),
-    onPointerCancel: () => sceneRef.current?.setInput(key, false),
-  })
   const tap = (key) => () => {
     sceneRef.current?.setInput(key, true)
     sceneRef.current?.setInput(key, false)
@@ -173,14 +161,13 @@ export default function CityApp() {
   else if (hud.waiting) status = 'Red light. Your car was detected, green is coming.'
   else if (hud.mode === 'entering') status = `Turning onto ${byId(hud.lot)?.street}`
   else if (hud.mode === 'leaving') status = 'Back to the avenue'
-  else if (hud.mode === 'parked' && !open) status = 'Parked. Hold ↑ to pull out.'
   else if (hud.queued) status = `Signaling ${hud.queued < 0 ? 'left' : 'right'}. Keep driving to turn.`
 
-  const btnBase = 'h-14 w-14 rounded-full border shadow-lg text-lg select-none [touch-action:none]'
-  const btn = `${btnBase} bg-white/90 border-stone-300 text-stone-700 active:bg-amber-100`
+  const btn =
+    'h-16 w-16 rounded-full border border-white/20 bg-stone-950/70 backdrop-blur text-amber-300 text-xl shadow-lg select-none active:bg-amber-400 active:text-stone-950 [touch-action:manipulation]'
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#ebe5d8] select-none">
+    <div className="fixed inset-0 overflow-clip bg-[#2a2438] select-none">
       <div
         ref={wrapRef}
         role="application"
@@ -189,17 +176,17 @@ export default function CityApp() {
       />
 
       {/* Name card */}
-      <header className="absolute left-3 top-3 sm:left-5 sm:top-5 z-10 max-w-[calc(100vw-9.5rem)] sm:max-w-[360px] rounded-2xl bg-white/85 backdrop-blur border border-stone-200 shadow-lg shadow-stone-900/5 p-3 sm:p-4">
+      <header className="absolute left-3 top-3 sm:left-5 sm:top-5 z-10 max-w-[calc(100vw-1.5rem)] sm:max-w-[360px] rounded-2xl bg-stone-950/70 backdrop-blur border border-white/10 shadow-lg p-3 sm:p-4">
         <div className="flex items-center gap-3">
           <img src="/avatar.jpg" alt="Lucas Ferreira" width="320" height="320" className="h-11 w-11 rounded-full object-cover" />
           <div className="min-w-0">
-            <h1 className="text-base font-semibold text-stone-900 tracking-tight leading-tight">Lucas Ferreira, PE</h1>
-            <p className="font-mono text-[11px] text-stone-600 leading-snug">Solutions Engineer · NoTraffic</p>
+            <h1 className="text-base font-semibold text-white tracking-tight leading-tight">Lucas Ferreira, PE</h1>
+            <p className="font-mono text-[11px] text-stone-400 leading-snug">Solutions Engineer · NoTraffic</p>
           </div>
         </div>
-        <p className="hidden sm:block mt-3 text-sm text-stone-700 leading-snug">
-          I help agencies across North America deploy <span className="marker">AI at the traffic signal.</span> This
-          site is a city. Drive it.
+        <p className="hidden sm:block mt-3 text-sm text-stone-300 leading-snug">
+          I help agencies across North America deploy <span className="text-amber-300">AI at the traffic signal.</span>{' '}
+          This site is a city. Steer it.
         </p>
         <div className="hidden sm:flex flex-wrap gap-x-3 gap-y-1 mt-3">
           {links.map((l) => (
@@ -208,7 +195,7 @@ export default function CityApp() {
               href={l.href}
               target={l.href.startsWith('http') || l.href.endsWith('.pdf') ? '_blank' : undefined}
               rel="noopener noreferrer"
-              className="font-mono text-[11px] text-stone-500 hover:text-amber-700 transition-colors"
+              className="font-mono text-[11px] text-stone-400 hover:text-amber-300 transition-colors"
             >
               {l.label}
             </a>
@@ -216,44 +203,72 @@ export default function CityApp() {
         </div>
       </header>
 
-      {/* Street directory: autopilot to any section */}
-      <nav aria-label="Sections" className="absolute right-3 top-3 sm:right-5 sm:top-5 z-10 flex flex-col items-end">
+      {/* Hidden menu: a tab on the right edge slides out the list of sections */}
+      <nav
+        aria-label="Sections"
+        className={`absolute top-1/2 right-0 z-20 -translate-y-1/2 flex items-center transition-transform duration-300 ease-out ${
+          dirOpen ? 'translate-x-0' : 'translate-x-[272px]'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setDirOpen((o) => !o)}
-          aria-expanded={dirOpen || undefined}
-          className="rounded-full bg-stone-900 text-amber-300 px-4 py-2 font-mono text-[11px] tracking-widest uppercase shadow-lg hover:bg-stone-800 transition-colors"
+          aria-expanded={dirOpen}
+          aria-controls="section-menu"
+          className="flex flex-col items-center gap-2 rounded-l-xl bg-stone-950/80 backdrop-blur border border-r-0 border-white/10 px-2 py-4 text-amber-300 hover:bg-stone-900 transition-colors shadow-lg"
         >
-          {dirOpen ? 'Close' : 'Map'}
+          <span aria-hidden="true" className={`text-xs transition-transform ${dirOpen ? 'rotate-180' : ''}`}>
+            ◀
+          </span>
+          <span className="font-mono text-[11px] tracking-[0.3em] uppercase [writing-mode:vertical-rl]">Menu</span>
         </button>
-        <ul
-          className={`${dirOpen || failed ? 'block' : 'hidden'} mt-2 w-60 rounded-2xl bg-white/90 backdrop-blur border border-stone-200 shadow-lg p-2`}
+        <div
+          id="section-menu"
+          className="w-[272px] max-h-[80vh] overflow-y-auto rounded-bl-2xl bg-stone-950/85 backdrop-blur border border-r-0 border-white/10 shadow-2xl p-3"
         >
-          {DESTINATIONS.map((d) => (
-            <li key={d.id}>
-              <button
-                type="button"
-                onClick={() => goto(d.id)}
-                className="w-full flex items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-stone-100 transition-colors"
-              >
-                <span className="h-2.5 w-2.5 rounded-full flex-shrink-0" style={{ background: d.color }} />
-                <span className="flex-1">
-                  <span className="block text-sm font-medium text-stone-900">{d.label}</span>
-                  <span className="block font-mono text-[10px] text-stone-500 uppercase tracking-wider">
-                    {d.street} · {d.side < 0 ? 'left' : 'right'} at block {d.k + 1}
+          <p className="px-3 pt-1 pb-2 font-mono text-[10px] tracking-widest uppercase text-stone-500">Drive to</p>
+          <ul>
+            {DESTINATIONS.map((d) => (
+              <li key={d.id}>
+                <button
+                  type="button"
+                  tabIndex={dirOpen ? 0 : -1}
+                  onClick={() => goto(d.id)}
+                  className={`w-full flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
+                    hud.autopilot === d.id || open === d.id ? 'bg-white/10' : 'hover:bg-white/5'
+                  }`}
+                >
+                  <span className="h-2.5 w-2.5 rounded-full flex-shrink-0" style={{ background: d.color }} />
+                  <span className="flex-1">
+                    <span className="block text-sm font-medium text-white">{d.label}</span>
+                    <span className="block font-mono text-[10px] text-stone-400 uppercase tracking-wider">{d.street}</span>
                   </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 pt-3 mt-2 border-t border-white/10">
+            {links.map((l) => (
+              <a
+                key={l.label}
+                href={l.href}
+                tabIndex={dirOpen ? 0 : -1}
+                target={l.href.startsWith('http') || l.href.endsWith('.pdf') ? '_blank' : undefined}
+                rel="noopener noreferrer"
+                className="font-mono text-[11px] text-stone-400 hover:text-amber-300 transition-colors"
+              >
+                {l.label}
+              </a>
+            ))}
+          </div>
+        </div>
       </nav>
 
       {/* Next intersection sign + status */}
       {!open && !failed && (
         <div className="absolute inset-x-0 bottom-24 sm:bottom-6 z-10 flex flex-col items-center gap-2 pointer-events-none px-3">
           {status && (
-            <p className="rounded-full bg-white/90 border border-stone-200 shadow px-4 py-1.5 font-mono text-[11px] text-stone-700 animate-[fadein_.2s_ease-out]">
+            <p className="rounded-full bg-stone-950/75 backdrop-blur border border-white/10 shadow px-4 py-1.5 font-mono text-[11px] text-stone-200 animate-[fadein_.2s_ease-out]">
               {status}
             </p>
           )}
@@ -273,32 +288,22 @@ export default function CityApp() {
             </div>
           )}
           {!touch && hud.mode === 'avenue' && (
-            <p className="flex items-center gap-1.5 font-mono text-[11px] text-stone-600 bg-white/70 rounded-full px-3 py-1">
-              Hold <Kbd>↑</Kbd> to drive · <Kbd>←</Kbd> <Kbd>→</Kbd> to turn at the next light · <Kbd>↓</Kbd> brake
+            <p className="flex items-center gap-1.5 font-mono text-[11px] text-stone-300 bg-stone-950/60 rounded-full px-3 py-1">
+              <Kbd>←</Kbd> <Kbd>→</Kbd> to turn at the next light
             </p>
           )}
         </div>
       )}
 
-      {/* Touch controls */}
+      {/* Touch controls: steering only, the car drives itself */}
       {touch && !open && !failed && (
         <>
-          <div className="absolute left-4 bottom-5 z-10 flex gap-3">
-            <button type="button" aria-label="Turn left at the next light" className={btn} onClick={tap('left')}>
-              &#9664;
-            </button>
-            <button type="button" aria-label="Turn right at the next light" className={btn} onClick={tap('right')}>
-              &#9654;
-            </button>
-          </div>
-          <div className="absolute right-4 bottom-5 z-10 flex gap-3">
-            <button type="button" aria-label="Brake" className={btn} {...input('down')}>
-              &#9632;
-            </button>
-            <button type="button" aria-label="Gas" className={`${btnBase} bg-amber-400 border-amber-500 text-stone-900 active:bg-amber-300`} {...input('up')}>
-              &#9650;
-            </button>
-          </div>
+          <button type="button" aria-label="Turn left at the next light" className={`${btn} absolute left-4 bottom-5 z-10`} onClick={tap('left')}>
+            &#9664;
+          </button>
+          <button type="button" aria-label="Turn right at the next light" className={`${btn} absolute right-4 bottom-5 z-10`} onClick={tap('right')}>
+            &#9654;
+          </button>
         </>
       )}
 
