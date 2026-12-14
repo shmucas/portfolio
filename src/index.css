@@ -94,6 +94,13 @@
   }
 }
 
+@keyframes fadein {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
 @keyframes road-drive {
   to {
     top: 100%;

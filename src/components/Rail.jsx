@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import CityNav from './CityNav'
+import { cityState, requestDrive } from '../city/cityBus'
 
 const sections = [
   { label: 'About', href: '#about', id: 'about' },
@@ -130,7 +131,14 @@ export default function Rail() {
           sections={sections}
           active={active}
           visible={isDesktop || menuOpen}
-          onNavigate={() => setMenuOpen(false)}
+          onNavigate={(e, id) => {
+            setMenuOpen(false)
+            // While the city is on screen, drive there instead of jumping.
+            if (cityState.ready && cityState.visible) {
+              e.preventDefault()
+              requestDrive(id)
+            }
+          }}
         />
       </div>
 

@@ -150,7 +150,7 @@ export default function CityNav({ sections, active, visible, onNavigate }) {
             key={s.id}
             ref={(el) => (linkRefs.current[s.id] = el)}
             href={s.href}
-            onClick={onNavigate}
+            onClick={(e) => onNavigate(e, s.id)}
             aria-current={isActive ? 'true' : undefined}
             className={`group relative block font-mono text-[10px] tracking-widest uppercase py-1.5 pl-10 transition-colors duration-150 ${
               isActive ? 'text-amber-700' : 'text-stone-500 hover:text-stone-900'
