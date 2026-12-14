@@ -8,11 +8,13 @@
   }
 
   body {
-    @apply bg-neutral-950 text-neutral-100 font-sans antialiased;
+    @apply bg-paper text-stone-900 font-sans antialiased;
+    background-image: radial-gradient(60rem 30rem at 85% -10%, rgb(253 230 138 / 0.45), transparent 70%);
+    background-repeat: no-repeat;
   }
 
   ::selection {
-    @apply bg-amber-400/30 text-amber-100;
+    @apply bg-amber-200 text-stone-900;
   }
 
   ::-webkit-scrollbar {
@@ -20,21 +22,21 @@
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-neutral-950;
+    @apply bg-paper;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-neutral-700 rounded-full;
+    @apply bg-stone-300 rounded-full;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-neutral-600;
+    @apply bg-stone-400;
   }
 }
 
 @layer utilities {
   .mono-label {
-    @apply font-mono text-xs tracking-widest uppercase text-amber-400;
+    @apply font-mono text-xs tracking-widest uppercase text-amber-700;
   }
 }
 

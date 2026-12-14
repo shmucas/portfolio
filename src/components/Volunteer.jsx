@@ -19,16 +19,16 @@ const roles = [
 
 export default function Volunteer() {
   return (
-    <section id="volunteer" className="py-16 border-t border-neutral-800/60 scroll-mt-6">
+    <section id="volunteer" className="py-16 border-t border-stone-200 scroll-mt-6">
       <SectionHeading eyebrow="Volunteering" title="Outside the day job." />
 
       <div className="grid sm:grid-cols-2 gap-x-10 gap-y-8">
         {roles.map((r) => (
           <div key={r.org}>
-            <h3 className="text-neutral-100 font-medium text-sm">{r.org}</h3>
-            <p className="text-amber-400/90 text-xs font-mono mt-0.5">{r.role}</p>
-            <p className="text-neutral-600 text-xs font-mono mt-0.5 mb-3">{r.sub}</p>
-            <p className="text-neutral-400 text-sm leading-relaxed">{r.description}</p>
+            <h3 className="text-stone-900 font-medium text-sm">{r.org}</h3>
+            <p className="text-amber-700 text-xs font-mono mt-0.5">{r.role}</p>
+            <p className="text-stone-400 text-xs font-mono mt-0.5 mb-3">{r.sub}</p>
+            <p className="text-stone-600 text-sm leading-relaxed">{r.description}</p>
           </div>
         ))}
       </div>
