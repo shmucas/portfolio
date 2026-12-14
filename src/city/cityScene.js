@@ -542,6 +542,20 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     camera.updateProjectionMatrix()
   }
 
+  // Autopilot gets signal priority, like an emergency vehicle: its light goes green now.
+  const preempt = (sg, axis) => {
+    if (sg.phase === axis && sg.sub === 'G') {
+      sg.t = Math.max(sg.t, 2)
+      return
+    }
+    sg.phase = axis
+    sg.sub = 'G'
+    sg.t = 3
+    sg.elapsed = 0
+    sg.call[axis] = false
+    for (const { head, axis: a } of sg.heads) setHead(head, a === axis ? 'G' : 'R')
+  }
+
   const isGreen = (sg, axis, dist) => sg.phase === axis && (sg.sub === 'G' || (sg.sub === 'Y' && dist < 4))
 
   // Next intersection still ahead of the car on the avenue (northbound).
@@ -596,7 +610,7 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
   const approach = (target, room, dt) => {
     const cap = Math.sqrt(2 * 26 * Math.max(0, room))
     const goal = Math.min(target, cap)
-    if (goal > player.v) player.v = Math.min(goal, player.v + 16 * dt)
+    if (goal > player.v) player.v = Math.min(goal, player.v + 24 * dt)
     else player.v = Math.max(goal, player.v - (goal < player.v - 2 ? 34 : 10) * dt)
   }
 
@@ -608,13 +622,14 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
       const auto = player.autopilot
       if (auto && k === auto.k) player.queued = auto.side
       // The car always cruises; the driver only picks turns.
-      const want = auto ? 16 : 12
+      const want = auto ? 30 : 20
       let room = Infinity
 
       if (k !== null) {
         const sg = signals[k]
         const stopZ = zOf(k) + STOP + 2.2
         const dist = player.pos.z - stopZ
+        if (auto && dist > -0.5 && dist < 40) preempt(sg, 'AVE')
         if (dist > -0.5 && !isGreen(sg, 'AVE', dist)) {
           room = Math.max(0, dist)
           if (dist < 16) {
@@ -666,13 +681,14 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
       let room = player.mode === 'entering' ? path.total - player.s : Infinity
       if (path.hold && player.s < path.hold.s + 0.5) {
         const dist = path.hold.s - player.s
+        if (player.autopilot) preempt(path.hold.sg, path.hold.axis)
         if (!isGreen(path.hold.sg, path.hold.axis, dist)) {
           room = Math.min(room, Math.max(0, dist))
           if (dist < 16) path.hold.sg.call[path.hold.axis] = true
           player.waiting = player.v < 0.5
         }
       }
-      approach(10, room, dt)
+      approach(player.autopilot ? 18 : 14, room, dt)
       player.s = Math.min(path.total, player.s + player.v * dt)
       const { x, z, yaw } = samplePath(path, player.s)
       player.pos.set(x, 0, z)

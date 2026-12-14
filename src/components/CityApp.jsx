@@ -72,6 +72,10 @@ export default function CityApp() {
   const [open, setOpen] = useState(null)
   const [failed, setFailed] = useState(false)
   const [dirOpen, setDirOpen] = useState(false)
+  // "Skip the drive": every section on one plain scrolling page.
+  const [reading, setReading] = useState(() => window.location.hash === '#read')
+  const readingRef = useRef(false)
+  readingRef.current = reading
   const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches)
   const openRef = useRef(null)
   openRef.current = open
@@ -92,10 +96,12 @@ export default function CityApp() {
         sceneRef.current = createCity(wrapRef.current, { onEnter, onHud: setHud, reduceMotion })
         const hash = window.location.hash.slice(1)
         if (byId(hash)) sceneRef.current.goto(hash)
+        sceneRef.current.setVisible(!readingRef.current)
       })
       .catch(() => setFailed(true))
 
     const onKey = (down) => (e) => {
+      if (readingRef.current) return
       if (openRef.current) {
         if (down && e.code === 'Escape') closePanel()
         return
@@ -132,6 +138,12 @@ export default function CityApp() {
   useEffect(() => {
     if (open) panelRef.current?.focus()
   }, [open])
+
+  // Pause the city while reading the plain page.
+  useEffect(() => {
+    sceneRef.current?.setVisible(!reading)
+    history.replaceState(null, '', reading ? '#read' : window.location.pathname)
+  }, [reading])
 
   function closePanel() {
     setOpen(null)
@@ -201,6 +213,13 @@ export default function CityApp() {
             </a>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => setReading(true)}
+          className="mt-3 w-full rounded-lg bg-amber-400 text-stone-950 px-3 py-2 font-mono text-[11px] tracking-widest uppercase hover:bg-amber-300 transition-colors"
+        >
+          Skip the drive →
+        </button>
       </header>
 
       {/* Hidden menu: a tab on the right edge slides out the list of sections */}
@@ -337,6 +356,43 @@ export default function CityApp() {
             </div>
           </aside>
         </>
+      )}
+
+      {/* Plain page: every section in order, no driving */}
+      {reading && (
+        <div className="absolute inset-0 z-40 overflow-y-auto bg-paper select-text animate-[fadein_.25s_ease-out]">
+          <div className="sticky top-0 z-10 bg-paper/90 backdrop-blur border-b border-stone-200">
+            <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 px-6 py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <img src="/avatar.jpg" alt="" width="320" height="320" className="h-8 w-8 rounded-full object-cover" />
+                <span className="font-semibold text-stone-900 truncate">Lucas Ferreira, PE</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReading(false)}
+                className="flex-shrink-0 rounded-full bg-stone-900 text-amber-300 px-4 py-2 font-mono text-[11px] tracking-wider hover:bg-stone-800 transition-colors"
+              >
+                ← Back to the city
+              </button>
+            </div>
+          </div>
+          <main className="max-w-3xl mx-auto px-6 pb-16">
+            <section className="pt-12 pb-4">
+              <p className="font-mono text-[11px] text-stone-500 mb-3">Solutions Engineer · NoTraffic</p>
+              <h1 className="text-3xl sm:text-4xl font-bold text-stone-900 tracking-tight leading-tight max-w-2xl">
+                I work at the seam where AI meets <span className="marker">physical infrastructure.</span>
+              </h1>
+            </section>
+            {DESTINATIONS.map((d) => {
+              const S = SECTIONS[d.id]
+              return (
+                <div key={d.id} className="read-section">
+                  <S />
+                </div>
+              )
+            })}
+          </main>
+        </div>
       )}
     </div>
   )
