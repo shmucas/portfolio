@@ -68,6 +68,7 @@ export default function CityApp() {
   const wrapRef = useRef(null)
   const sceneRef = useRef(null)
   const panelRef = useRef(null)
+  const mapRef = useRef(null)
   const [hud, setHud] = useState({ mode: 'avenue', next: 0, queued: 0, waiting: false })
   const [open, setOpen] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -90,6 +91,7 @@ export default function CityApp() {
       .then(([{ createCity }]) => {
         if (cancelled || !wrapRef.current) return
         sceneRef.current = createCity(wrapRef.current, { onEnter, onHud: setHud, reduceMotion })
+        sceneRef.current.setMap(mapRef.current)
         const hash = window.location.hash.slice(1)
         if (byId(hash)) sceneRef.current.goto(hash)
       })
@@ -158,7 +160,7 @@ export default function CityApp() {
 
   let status
   if (autopilot) status = `Autopilot → ${autopilot.street}`
-  else if (hud.waiting) status = 'Red light. Your car was detected, green is coming.'
+  else if (hud.eta != null && hud.eta > 0) status = `Car detected · green in ${hud.eta.toFixed(1)}s`
   else if (hud.mode === 'entering') status = `Turning onto ${byId(hud.lot)?.street}`
   else if (hud.mode === 'leaving') status = 'Back to the avenue'
   else if (hud.queued) status = `Signaling ${hud.queued < 0 ? 'left' : 'right'}. Keep driving to turn.`
@@ -176,12 +178,12 @@ export default function CityApp() {
       />
 
       {/* Name card */}
-      <header className="absolute left-3 top-3 sm:left-5 sm:top-5 z-10 max-w-[calc(100vw-1.5rem)] sm:max-w-[360px] rounded-2xl bg-stone-950/70 backdrop-blur border border-white/10 shadow-lg p-3 sm:p-4">
+      <header className="absolute left-3 top-3 sm:left-5 sm:top-5 z-10 max-w-[calc(100vw-9rem)] sm:max-w-[360px] rounded-2xl bg-stone-950/70 backdrop-blur border border-white/10 shadow-lg p-2.5 sm:p-4">
         <div className="flex items-center gap-3">
-          <img src="/avatar.jpg" alt="Lucas Ferreira" width="320" height="320" className="h-11 w-11 rounded-full object-cover" />
+          <img src="/avatar.jpg" alt="Lucas Ferreira" width="320" height="320" className="h-9 w-9 sm:h-11 sm:w-11 rounded-full object-cover" />
           <div className="min-w-0">
-            <h1 className="text-base font-semibold text-white tracking-tight leading-tight">Lucas Ferreira, PE</h1>
-            <p className="font-mono text-[11px] text-stone-400 leading-snug">Solutions Engineer · NoTraffic</p>
+            <h1 className="text-sm sm:text-base font-semibold text-white tracking-tight leading-tight">Lucas Ferreira, PE</h1>
+            <p className="font-mono text-[10px] sm:text-[11px] text-stone-400 leading-snug">Solutions Engineer · NoTraffic</p>
           </div>
         </div>
         <p className="hidden sm:block mt-3 text-sm text-stone-300 leading-snug">
@@ -203,11 +205,31 @@ export default function CityApp() {
         </div>
         <a
           href="/read"
-          className="block mt-3 w-full rounded-lg bg-amber-400 text-stone-950 px-3 py-2 text-center font-mono text-[11px] tracking-widest uppercase hover:bg-amber-300 transition-colors"
+          className="block mt-2 sm:mt-3 w-full rounded-lg bg-amber-400 text-stone-950 px-3 py-1.5 sm:py-2 text-center font-mono text-[10px] sm:text-[11px] tracking-widest uppercase hover:bg-amber-300 transition-colors"
         >
           Skip the drive →
         </a>
       </header>
+
+      {/* GPS: heading-up minimap. Tap a lot to drive there. */}
+      {!failed && (
+        <div className="absolute right-3 top-3 sm:right-5 sm:top-5 z-10 flex flex-col items-center gap-1">
+          <canvas
+            ref={mapRef}
+            width="256"
+            height="256"
+            role="img"
+            aria-label="GPS map around the car. Tap a lot to drive there."
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              const id = sceneRef.current?.pickMap((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
+              if (id) goto(id)
+            }}
+            className="h-28 w-28 sm:h-36 sm:w-36 rounded-full border-2 border-white/20 shadow-xl cursor-pointer"
+          />
+          <span className="font-mono text-[9px] tracking-[0.3em] uppercase text-stone-400">GPS</span>
+        </div>
+      )}
 
       {/* Hidden menu: a tab on the right edge slides out the list of sections */}
       <nav

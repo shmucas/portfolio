@@ -1,13 +1,14 @@
 import * as THREE from 'three'
 import { DESTINATIONS } from './destinations'
+import { buildStreetLife, glowMaterial } from './cityLife'
 
 // A drivable city that doubles as the site menu. A main avenue runs north from
 // the start. Each intersection has a side street to the left and to the right,
 // and each side street ends at a lot for one section of the site. Signals use
 // standard 3-section heads and detect the player's car, like real detection.
 
-const ROAD_W = 8
-const LANE = 2
+const ROAD_W = 10
+const LANE = 2.5
 const GAP = 32 // distance between intersections along the avenue
 const STOP = ROAD_W / 2 + 1.2 // stop line distance from an intersection center
 const LOT_X = 26 // lot center distance from the avenue
@@ -16,22 +17,22 @@ const SIDE_END = LOT_X - LOT_HALF // where a side street opens into its lot
 
 const COUNT = 4
 const zOf = (k) => -k * GAP
-const SOUTH_END = 28
-const START_Z = SOUTH_END - 6
+const SOUTH_END = 30
+const START_Z = SOUTH_END - 8
 const NORTH_END = zOf(COUNT - 1) - 24
 const BOUNDS = { minX: -LOT_X - LOT_HALF, maxX: LOT_X + LOT_HALF, minZ: NORTH_END + 1, maxZ: SOUTH_END - 1 }
 
 const COLORS = {
   sky: '#2a2438',
-  ground: '#3b3631',
-  road: '#26231f',
+  ground: '#4a443e',
+  road: '#2f2c29',
   line: '#f59e0b',
   paint: '#d6d3d1',
   housing: '#1c1917',
   lit: { R: '#ff3b4f', Y: '#ffc21a', G: '#22e39a' },
   dim: { R: '#4a1d24', Y: '#4a3a12', G: '#123a2c' },
 }
-const BUILDING_COLORS = ['#57534e', '#44403c', '#78716c', '#4b4453', '#5b4a3f', '#3f4a4f', '#6b5d52', '#4a4038']
+const BUILDING_COLORS = ['#8a817a', '#6f6863', '#a39a93', '#6e6680', '#8f7564', '#5f7178', '#9c8b7c', '#7a6a5c']
 const NPC_COLORS = ['#0ea5e9', '#10b981', '#f43f5e', '#57534e', '#e7e5e4', '#a855f7']
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -178,7 +179,17 @@ function makeCar(color) {
       wheels.push(w)
     }
   }
-  car.userData = { wheels, tailMat }
+  // Turn signals on each corner.
+  const blinkGeo = new THREE.BoxGeometry(0.22, 0.16, 0.22)
+  const blink = { left: new THREE.MeshBasicMaterial({ color: '#5c3d0a' }), right: new THREE.MeshBasicMaterial({ color: '#5c3d0a' }) }
+  for (const [x, m] of [[0.92, blink.left], [-0.92, blink.right]]) {
+    for (const z of [1.85, -1.85]) {
+      const b = new THREE.Mesh(blinkGeo, m)
+      b.position.set(x, 0.72, z)
+      car.add(b)
+    }
+  }
+  car.userData = { wheels, tailMat, blink }
   car.traverse((o) => {
     if (o.isMesh) o.castShadow = true
   })
@@ -210,7 +221,7 @@ function makeHead() {
     lamps[key] = lens
   })
   head.userData.lamps = lamps
-  head.scale.setScalar(1.5)
+  head.scale.setScalar(1.0)
   head.traverse((o) => {
     if (o.isMesh) o.castShadow = true
   })
@@ -414,6 +425,8 @@ function buildWorld(scene) {
 
 function buildSignals(scene) {
   const poleMat = new THREE.MeshStandardMaterial({ color: '#57534e' })
+  const sensorMat = new THREE.MeshStandardMaterial({ color: '#e7e5e4', roughness: 0.4 })
+  const sensorLens = new THREE.MeshBasicMaterial({ color: '#38bdf8', toneMapped: false })
   const signals = []
 
   // Each approach: where the head hangs (far side), which way it faces, its axis,
@@ -437,12 +450,23 @@ function buildSignals(scene) {
       arm.lookAt(ap.head[0], 6.5, ap.head[1])
       pole.castShadow = arm.castShadow = true
       const head = makeHead()
-      head.position.set(ap.head[0], 4.2, ap.head[1])
+      head.position.set(ap.head[0], 5.1, ap.head[1])
       // Tip the head down slightly toward approaching drivers.
       head.rotation.order = 'YXZ'
       head.rotation.y = ap.face
       head.rotation.x = -0.12
-      scene.add(pole, arm, head)
+      // Detection sensor on the mast arm, looking down the approach.
+      const sensor = new THREE.Group()
+      const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.5), sensorMat)
+      const sLens = new THREE.Mesh(new THREE.CircleGeometry(0.1, 12), sensorLens)
+      sLens.position.set(0, -0.02, 0.26)
+      sensor.add(sBody, sLens)
+      const t = 0.45
+      sensor.position.set(ap.pole[0] + (ap.head[0] - ap.pole[0]) * t, 6.25, ap.pole[1] + (ap.head[1] - ap.pole[1]) * t)
+      sensor.rotation.order = 'YXZ'
+      sensor.rotation.y = ap.face
+      sensor.rotation.x = 0.35
+      scene.add(pole, arm, head, sensor)
       sg.heads.push({ head, axis: ap.axis })
 
       const zoneMat = new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0, depthWrite: false })
@@ -482,29 +506,38 @@ function stepSignals(signals, dt) {
 
 export function createCity(container, { onEnter, onHud, reduceMotion = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  const phone = window.matchMedia('(pointer: coarse)').matches
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMappingExposure = 1.3
   renderer.domElement.style.display = 'block'
   renderer.domElement.style.touchAction = 'none'
   container.appendChild(renderer.domElement)
 
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(COLORS.sky)
-  scene.fog = new THREE.Fog(COLORS.sky, 45, 150)
-  scene.add(new THREE.HemisphereLight('#8b7fb0', '#2a2420', 1.15))
+  scene.fog = new THREE.Fog(COLORS.sky, 70, 190)
+  scene.add(new THREE.HemisphereLight('#a99ccf', '#4a3f36', 2.0))
   const sun = new THREE.DirectionalLight('#ffb27a', 1.6)
   sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048)
   Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 1, far: 160 })
   sun.shadow.bias = -0.0006
   scene.add(sun, sun.target)
 
   const colliders = buildWorld(scene)
   const signals = buildSignals(scene)
+  const life = buildStreetLife(scene, { ROAD_W, STOP, SIDE_END, SOUTH_END, NORTH_END, COUNT, zOf })
+  const headGlow = glowMaterial('#fff1c7', 0.5)
+  const addBeam = (car) => {
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 7), headGlow)
+    beam.rotation.x = -Math.PI / 2
+    beam.position.set(0, 0.06, 5.2)
+    car.add(beam)
+  }
 
   // Player car. It runs on rails: north up the avenue, and at each intersection
   // it can turn left or right into a section's lot, then rejoin the avenue.
@@ -522,17 +555,19 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     waiting: false,
   }
   scene.add(player.mesh)
+  addBeam(player.mesh)
 
   // Background traffic on the avenue.
   const npcs = NPC_COLORS.map((c, i) => {
     const dir = i % 2 ? 1 : -1
     const mesh = makeCar(c)
+    addBeam(mesh)
     scene.add(mesh)
     // Spread out along the avenue, starting well north of the player.
     return { mesh, dir, x: dir < 0 ? LANE : -LANE, z: NORTH_END + 8 + i * 18, v: 0 }
   })
 
-  const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 300)
+  const camera = new THREE.PerspectiveCamera(50, 1, 1, 320)
 
   const resize = () => {
     const w = container.clientWidth
@@ -554,6 +589,14 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     sg.elapsed = 0
     sg.call[axis] = false
     for (const { head, axis: a } of sg.heads) setHead(head, a === axis ? 'G' : 'R')
+  }
+
+  // Seconds until this approach turns green, given the car has placed a call.
+  const etaGreen = (sg, axis) => {
+    if (sg.phase === axis) return sg.sub === 'G' ? 0 : sg.t + 1.6 + 1.2 + 1.1 + 0.5
+    if (sg.sub === 'G') return Math.min(sg.t, Math.max(0, 1.2 - sg.elapsed)) + 1.1 + 0.5
+    if (sg.sub === 'Y') return sg.t + 0.5
+    return sg.t
   }
 
   const isGreen = (sg, axis, dist) => sg.phase === axis && (sg.sub === 'G' || (sg.sub === 'Y' && dist < 4))
@@ -610,19 +653,21 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
   const approach = (target, room, dt) => {
     const cap = Math.sqrt(2 * 26 * Math.max(0, room))
     const goal = Math.min(target, cap)
-    if (goal > player.v) player.v = Math.min(goal, player.v + 24 * dt)
+    if (goal > player.v) player.v = Math.min(goal, player.v + 7 * dt)
     else player.v = Math.max(goal, player.v - (goal < player.v - 2 ? 34 : 10) * dt)
   }
 
+  let blinkClock = 0
   const stepPlayer = (dt) => {
     player.waiting = false
+    player.eta = null
 
     if (player.mode === 'avenue') {
       const k = nextK()
       const auto = player.autopilot
       if (auto && k === auto.k) player.queued = auto.side
       // The car always cruises; the driver only picks turns.
-      const want = auto ? 30 : 20
+      const want = auto ? 12 : 8
       let room = Infinity
 
       if (k !== null) {
@@ -635,6 +680,7 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
           if (dist < 16) {
             sg.call.AVE = true
             player.waiting = player.v < 0.5
+            player.eta = etaGreen(sg, 'AVE')
           }
         }
       }
@@ -684,11 +730,14 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
         if (player.autopilot) preempt(path.hold.sg, path.hold.axis)
         if (!isGreen(path.hold.sg, path.hold.axis, dist)) {
           room = Math.min(room, Math.max(0, dist))
-          if (dist < 16) path.hold.sg.call[path.hold.axis] = true
+          if (dist < 16) {
+            path.hold.sg.call[path.hold.axis] = true
+            player.eta = etaGreen(path.hold.sg, path.hold.axis)
+          }
           player.waiting = player.v < 0.5
         }
       }
-      approach(player.autopilot ? 18 : 14, room, dt)
+      approach(player.autopilot ? 9 : 7, room, dt)
       player.s = Math.min(path.total, player.s + player.v * dt)
       const { x, z, yaw } = samplePath(path, player.s)
       player.pos.set(x, 0, z)
@@ -718,6 +767,18 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     player.mesh.position.copy(player.pos)
     player.mesh.rotation.y = player.yaw
     player.mesh.userData.tailMat.color.set(player.waiting ? '#ff2d55' : '#be123c')
+    blinkClock += dt
+    const on = blinkClock % 0.8 < 0.45
+    let turning = player.mode === 'avenue' ? player.queued : 0
+    if ((player.mode === 'entering' || player.mode === 'leaving') && player.path) {
+      // Signal through the turn itself.
+      const ahead = samplePath(player.path, Math.min(player.path.total, player.s + 5)).yaw
+      const d = wrapAngle(ahead - player.yaw)
+      if (Math.abs(d) > 0.15) turning = d > 0 ? -1 : 1
+    }
+    const { blink } = player.mesh.userData
+    blink.left.color.set(turning < 0 && on ? '#ffb020' : '#5c3d0a')
+    blink.right.color.set(turning > 0 && on ? '#ffb020' : '#5c3d0a')
     for (const w of player.mesh.userData.wheels) w.rotation.x += (player.v * dt) / 0.4
   }
 
@@ -737,6 +798,104 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     }
   }
 
+  // GPS: a round, heading-up minimap around the car, drawn on a 2D canvas.
+  let mapCanvas = null
+  let mapView = null
+  const MAP_R = 46 // world units from the car to the edge of the map
+  const drawMap = () => {
+    if (!mapCanvas) return
+    const ctx = mapCanvas.getContext('2d')
+    const W = mapCanvas.width
+    const R = W / 2
+    const sc = R / MAP_R
+    const theta = -Math.PI / 2 - Math.atan2(Math.cos(camYaw), Math.sin(camYaw))
+    mapView = { cx: player.pos.x, cz: player.pos.z, sc, theta, R }
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, W, W)
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(R, R, R - 1, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.fillStyle = '#1c1917'
+    ctx.fillRect(0, 0, W, W)
+    ctx.translate(R, R)
+    ctx.rotate(theta)
+    ctx.scale(sc, sc)
+    ctx.translate(-player.pos.x, -player.pos.z)
+
+    // Roads
+    ctx.fillStyle = '#57534e'
+    ctx.fillRect(-ROAD_W / 2, NORTH_END, ROAD_W, SOUTH_END - NORTH_END)
+    for (let k = 0; k < COUNT; k++) ctx.fillRect(-SIDE_END, zOf(k) - ROAD_W / 2, SIDE_END * 2, ROAD_W)
+    // Lots
+    for (const d of DESTINATIONS) {
+      const x = d.side * LOT_X
+      const z = zOf(d.k)
+      ctx.fillStyle = d.color
+      ctx.globalAlpha = player.autopilot && player.autopilot.id !== d.id ? 0.45 : 0.9
+      ctx.fillRect(x - LOT_HALF, z - LOT_HALF, LOT_HALF * 2, LOT_HALF * 2)
+      ctx.globalAlpha = 1
+      ctx.save()
+      ctx.translate(x, z)
+      ctx.rotate(-theta)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `700 ${4.2}px "DM Sans", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(d.label, 0, 0)
+      ctx.restore()
+    }
+    // Signals: avenue light state at each intersection
+    for (const sg of signals) {
+      const st = sg.phase === 'AVE' ? sg.sub : 'R'
+      ctx.fillStyle = COLORS.lit[st]
+      ctx.beginPath()
+      ctx.arc(LANE, sg.z + STOP, 1.3, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    // Other cars
+    ctx.fillStyle = '#a8a29e'
+    for (const n of npcs) ctx.fillRect(n.x - 0.9, n.z - 1.8, 1.8, 3.6)
+    // Route to the autopilot destination
+    const dest = player.autopilot
+    if (dest) {
+      const tz = zOf(dest.k)
+      const pts = [[player.pos.x, player.pos.z]]
+      if (player.mode !== 'avenue') pts.push([LANE, player.pos.z])
+      if (tz + STOP < player.pos.z || player.mode !== 'avenue') {
+        pts.push([LANE, tz], [dest.side * LOT_X, tz])
+      } else {
+        pts.push([LANE, NORTH_END])
+      }
+      ctx.strokeStyle = '#fbbf24'
+      ctx.lineWidth = 1.6
+      ctx.setLineDash([3, 2])
+      ctx.beginPath()
+      pts.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z)))
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+    ctx.restore()
+
+    // The car, always at the center pointing up
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.save()
+    ctx.translate(R, R)
+    ctx.rotate(theta + Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)) + Math.PI / 2)
+    ctx.fillStyle = '#f59e0b'
+    ctx.strokeStyle = '#1c1917'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(0, -R * 0.13)
+    ctx.lineTo(R * 0.09, R * 0.09)
+    ctx.lineTo(0, R * 0.04)
+    ctx.lineTo(-R * 0.09, R * 0.09)
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
+    ctx.restore()
+  }
+
   let hudKey = ''
   const reportHud = () => {
     const k = player.mode === 'avenue' ? nextK() : null
@@ -745,6 +904,7 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
       next: k,
       queued: player.queued,
       waiting: player.waiting,
+      eta: player.eta == null ? null : Math.ceil(player.eta * 2) / 2,
       lot: player.dest?.id ?? null,
       autopilot: player.autopilot?.id ?? null,
     }
@@ -787,34 +947,35 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     }
   }
 
-  // Chase camera behind and above the car, like an open-world driving game.
-  // In a lot it rises a little so the lot's building doesn't block the view.
+  // Raised chase camera: behind and well above the car, so the whole next
+  // intersection, its signs and its signals are in view at once.
   let snapCamera = true
   let camYaw = player.yaw
   const camPos = new THREE.Vector3()
   const camLook = new THREE.Vector3()
   const placeCamera = (dt) => {
-    const inLot = player.mode === 'parked' || (player.mode === 'entering' && player.path && player.s > player.path.total - 14)
-    const k = snapCamera ? 1 : Math.min(1, dt * 3.2)
+    const k = snapCamera ? 1 : Math.min(1, dt * 2.2)
     camYaw += wrapAngle(player.yaw - camYaw) * k
     const fx = Math.sin(camYaw)
     const fz = Math.cos(camYaw)
-    const dist = inLot ? 9 : 10.5 + player.v * 0.12
-    const height = inLot ? 8.5 : 5.2
+    // Portrait phones see less across, so pull back further.
+    const zoom = clamp(1.25 / camera.aspect, 1, 1.55)
+    const dist = 13 * zoom
+    const height = 15.5 * zoom
     const want = new THREE.Vector3(player.pos.x - fx * dist, height, player.pos.z - fz * dist)
-    const look = new THREE.Vector3(player.pos.x + fx * 7, 1.4, player.pos.z + fz * 7)
+    const look = new THREE.Vector3(player.pos.x + fx * 10, 0, player.pos.z + fz * 10)
     if (snapCamera) {
       camPos.copy(want)
       camLook.copy(look)
       snapCamera = false
     } else {
-      camPos.lerp(want, Math.min(1, dt * 4))
-      camLook.lerp(look, Math.min(1, dt * 6))
+      camPos.lerp(want, Math.min(1, dt * 2.5))
+      camLook.lerp(look, Math.min(1, dt * 3.5))
     }
     camera.position.copy(camPos)
     camera.lookAt(camLook)
     sun.position.set(player.pos.x - 40, 38, player.pos.z + 10)
-    sun.target.position.set(player.pos.x + fx * 20, 0, player.pos.z + fz * 20)
+    sun.target.position.set(player.pos.x + fx * 15, 0, player.pos.z + fz * 15)
   }
 
   for (let i = 0; i < 120; i++) {
@@ -839,8 +1000,10 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
     detect()
     stepSignals(signals, dt)
     stepNpcs(dt)
+    life.step(dt, player.pos)
     placeCamera(dt)
     reportHud()
+    drawMap()
     renderer.render(scene, camera)
   }
   raf = requestAnimationFrame(loop)
@@ -871,6 +1034,24 @@ export function createCity(container, { onEnter, onHud, reduceMotion = false } =
         return
       }
       player.autopilot = dest
+    },
+    // The GPS canvas to draw on (or null).
+    setMap(canvas) {
+      mapCanvas = canvas
+    },
+    // A tap on the GPS at (fx, fy), as fractions of its size: the lot there, if any.
+    pickMap(fx, fy) {
+      if (!mapView) return null
+      const { cx, cz, sc, theta, R } = mapView
+      let x = (fx * 2 * R - R) / sc
+      let y = (fy * 2 * R - R) / sc
+      const c = Math.cos(-theta)
+      const sn = Math.sin(-theta)
+      ;[x, y] = [x * c - y * sn, x * sn + y * c]
+      const wx = x + cx
+      const wz = y + cz
+      const d = DESTINATIONS.find((d) => Math.abs(wx - d.side * LOT_X) < LOT_HALF + 2 && Math.abs(wz - zOf(d.k)) < LOT_HALF + 2)
+      return d?.id ?? null
     },
     leave() {
       startLeaving()
