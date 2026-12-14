@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lucaspedroferreira.vercel.app/sitemap.xml
