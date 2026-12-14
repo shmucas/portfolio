@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import CityNav from './CityNav'
 
 const sections = [
   { label: 'About', href: '#about', id: 'about' },
@@ -49,9 +50,22 @@ function useActiveSection() {
   return active
 }
 
+// True at the md breakpoint and up, where the rail nav is always shown.
+function useIsDesktop() {
+  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 768px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)')
+    const onChange = (e) => setDesktop(e.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return desktop
+}
+
 export default function Rail() {
   const active = useActiveSection()
   const [menuOpen, setMenuOpen] = useState(false)
+  const isDesktop = useIsDesktop()
 
   return (
     <aside
@@ -111,29 +125,14 @@ export default function Rail() {
         #PE054784
       </p>
 
-      <nav
-        className={`${menuOpen ? 'block' : 'hidden'} md:block mt-6 border-l border-stone-200`}
-        aria-label="Sections"
-      >
-        {sections.map((s) => {
-          const isActive = active === s.id
-          return (
-            <a
-              key={s.id}
-              href={s.href}
-              onClick={() => setMenuOpen(false)}
-              aria-current={isActive ? 'true' : undefined}
-              className={`block font-mono text-[10px] tracking-widest uppercase py-1.5 pl-3 -ml-px border-l transition-colors duration-150 ${
-                isActive
-                  ? 'text-amber-700 border-amber-600'
-                  : 'text-stone-500 border-transparent hover:text-stone-900'
-              }`}
-            >
-              {s.label}
-            </a>
-          )
-        })}
-      </nav>
+      <div className={`${menuOpen ? 'block' : 'hidden'} md:block mt-6`}>
+        <CityNav
+          sections={sections}
+          active={active}
+          visible={isDesktop || menuOpen}
+          onNavigate={() => setMenuOpen(false)}
+        />
+      </div>
 
       <div className={`${menuOpen ? 'flex' : 'hidden'} md:flex flex-col gap-2 mt-6 pb-2`}>
         {links.map((l) => (

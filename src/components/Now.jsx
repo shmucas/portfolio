@@ -22,23 +22,16 @@ const groups = [
   {
     category: 'Playing',
     items: [
-      {
-        title: 'Persona 5 Royal',
-        href: 'https://en.wikipedia.org/wiki/Persona_5_Royal',
-      },
-      {
-        title: 'Blasphemous 2',
-        href: 'https://en.wikipedia.org/wiki/Blasphemous_2',
-      },
-      { title: 'Pokémon Unbound', href: 'https://www.pokecommunity.com/threads/pokemon-unbound.382178/' },
+      { title: 'GTA 6', href: 'https://en.wikipedia.org/wiki/Grand_Theft_Auto_VI' },
+      { title: 'Zelda: Ocarina of Time remake' },
     ],
   },
   {
     category: 'Reading',
     items: [
       {
-        title: 'Dungeon Crawler Carl: The Dungeon Anarchist\'s Cookbook',
-        href: 'https://en.wikipedia.org/wiki/Dungeon_Crawler_Carl',
+        title: 'All the Pretty Horses by Cormac McCarthy',
+        href: 'https://en.wikipedia.org/wiki/All_the_Pretty_Horses_(novel)',
       },
     ],
   },

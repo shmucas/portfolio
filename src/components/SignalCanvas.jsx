@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 
 // A small live corridor: cars flow along a main street and cross streets,
-// signals cycle on their own, and clicking a signal flips it early.
+// and the signals cycle on their own. Clicking a signal changes it early.
 
 const COLORS = { G: '#10b981', Y: '#f59e0b', R: '#f43f5e' }
 const CAR_COLORS = ['#d97706', '#292524', '#059669', '#fb7185', '#0ea5e9', '#a16207']
@@ -171,7 +171,6 @@ export default function SignalCanvas() {
   const canvasRef = useRef(null)
   const worldRef = useRef(null)
   const hoverRef = useRef(-1)
-  const [flips, setFlips] = useState(0)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -241,7 +240,6 @@ export default function SignalCanvas() {
     const sg = worldRef.current.signals[i]
     if (sg.sub === 'G') sg.t = 0
     sg.ripple = 0.8
-    setFlips((n) => n + 1)
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       step(worldRef.current, 2)
       draw(canvasRef.current.getContext('2d'), worldRef.current, i)
@@ -263,14 +261,6 @@ export default function SignalCanvas() {
           role="img"
           className="block"
         />
-      </div>
-      <div className="flex items-center justify-between mt-2 px-1">
-        <p className="font-hand text-xl text-stone-500 -rotate-1">
-          go ahead, tap a signal and flip it
-        </p>
-        <p className="font-mono text-[11px] tracking-wider text-stone-400">
-          signals flipped: <span className="text-amber-700">{flips}</span>
-        </p>
       </div>
     </div>
   )

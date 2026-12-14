@@ -32,7 +32,7 @@ export default function Photography() {
             target="_blank"
             rel="noopener noreferrer"
             style={{ '--tilt': `${tilt}deg` }}
-            className="polaroid block w-36 sm:w-40 sm:-ml-4 flex-shrink-0 bg-white p-2 pb-1 rounded-sm border border-stone-200 shadow-md shadow-stone-900/10"
+            className="polaroid block w-36 sm:w-40 sm:-ml-4 flex-shrink-0 bg-white p-2 pb-7 rounded-sm border border-stone-200 shadow-md shadow-stone-900/10"
             aria-label={`${photo.place || 'Photo'}, ${photo.year}. Open the gallery in a new tab`}
           >
             <img
@@ -43,9 +43,6 @@ export default function Photography() {
               loading="lazy"
               className="w-full aspect-square object-cover"
             />
-            <span className="block text-center font-hand text-lg text-stone-600 leading-tight py-1">
-              {photo.place || photo.year}
-            </span>
           </a>
         ))}
       </div>
