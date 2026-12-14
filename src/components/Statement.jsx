@@ -1,4 +1,4 @@
-import SignalCanvas from './SignalCanvas'
+import City3D from './City3D'
 
 export default function Statement() {
   return (
@@ -18,7 +18,7 @@ export default function Statement() {
         deploy AI at the traffic signal.
       </p>
 
-      <SignalCanvas />
+      <City3D />
     </section>
   )
 }
