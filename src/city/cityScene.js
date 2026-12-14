@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { DESTINATIONS } from './destinations'
 
 // A drivable city that doubles as the site menu. A main avenue runs north from
 // the start. Each intersection has a side street to the left and to the right,
@@ -13,20 +14,10 @@ const LOT_X = 26 // lot center distance from the avenue
 const LOT_HALF = 8
 const SIDE_END = LOT_X - LOT_HALF // where a side street opens into its lot
 
-export const DESTINATIONS = [
-  { id: 'about', label: 'About', k: 0, side: -1, color: '#d97706' },
-  { id: 'experience', label: 'Experience', k: 0, side: 1, color: '#059669' },
-  { id: 'projects', label: 'Projects', k: 1, side: -1, color: '#0284c7' },
-  { id: 'skills', label: 'Skills', k: 1, side: 1, color: '#7c3aed' },
-  { id: 'volunteer', label: 'Volunteering', k: 2, side: -1, color: '#e11d48' },
-  { id: 'photography', label: 'Photography', k: 2, side: 1, color: '#ea580c' },
-  { id: 'now', label: 'Now', k: 3, side: -1, color: '#0d9488' },
-  { id: 'contact', label: 'Contact', k: 3, side: 1, color: '#44403c' },
-]
-
 const COUNT = 4
 const zOf = (k) => -k * GAP
 const SOUTH_END = 28
+const START_Z = SOUTH_END - 6
 const NORTH_END = zOf(COUNT - 1) - 24
 const BOUNDS = { minX: -LOT_X - LOT_HALF, maxX: LOT_X + LOT_HALF, minZ: NORTH_END + 1, maxZ: SOUTH_END - 1 }
 
@@ -53,6 +44,44 @@ function mulberry(a) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
+}
+
+// A polyline with rounded corners, sampled densely so a car can follow it by distance.
+function makePath(corners, radius) {
+  const P = corners.map(([x, z]) => new THREE.Vector2(x, z))
+  const pts = [P[0].clone()]
+  for (let i = 1; i < P.length - 1; i++) {
+    const a = P[i].clone().sub(P[i - 1])
+    const b = P[i + 1].clone().sub(P[i])
+    const la = a.length()
+    const lb = b.length()
+    const t = Math.min(radius, la * (i === 1 ? 0.9 : 0.5), lb * (i === P.length - 2 ? 0.9 : 0.5))
+    const A = P[i].clone().sub(a.normalize().multiplyScalar(t))
+    const B = P[i].clone().add(b.normalize().multiplyScalar(t))
+    for (let j = 0; j <= 14; j++) {
+      const u = j / 14
+      const q = A.clone().multiplyScalar((1 - u) * (1 - u)).add(P[i].clone().multiplyScalar(2 * u * (1 - u))).add(B.clone().multiplyScalar(u * u))
+      pts.push(q)
+    }
+  }
+  pts.push(P[P.length - 1].clone())
+  const len = [0]
+  for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]))
+  return { pts, len, total: len[len.length - 1], hold: null }
+}
+
+function samplePath(path, s) {
+  const { pts, len } = path
+  let i = 1
+  while (i < pts.length - 1 && len[i] < s) i++
+  const seg = Math.max(1e-6, len[i] - len[i - 1])
+  const u = clamp((s - len[i - 1]) / seg, 0, 1)
+  // Heading from a short look-ahead so corners don't jitter.
+  let j = i
+  while (j < pts.length - 1 && pts[j].distanceTo(pts[i - 1]) < 0.4) j++
+  const dx = pts[j].x - pts[i - 1].x
+  const dz = pts[j].y - pts[i - 1].y
+  return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * u, z: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * u, yaw: Math.atan2(dx, dz) }
 }
 
 function flat(w, d, material, x, z, y = 0.01) {
@@ -237,7 +266,7 @@ function buildWorld(scene) {
     // Street name painted on the side street, read on the way in.
     const arrow = d.side < 0 ? '← ' : ''
     const tail = d.side > 0 ? ' →' : ''
-    scene.add(flat(9.5, 2.2, groundText(`${arrow}${d.label.toUpperCase()}${tail}`, { color: COLORS.paint, width: 9.5, height: 2.2 }), d.side * (STOP + 7), z + (d.side < 0 ? -LANE : LANE), 0.03))
+    scene.add(flat(9.5, 2.2, groundText(`${arrow}${d.street.toUpperCase()}${tail}`, { color: COLORS.paint, width: 9.5, height: 2.2 }), d.side * (STOP + 7), z + (d.side < 0 ? -LANE : LANE), 0.03))
   }
 
   // Blocks of buildings between the side streets, plus a ring beyond the lots.
@@ -358,14 +387,14 @@ function stepSignals(signals, dt) {
   }
 }
 
-export function createCity(container, { onEnter, reduceMotion = false } = {}) {
+export function createCity(container, { onEnter, onHud, reduceMotion = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.domElement.style.display = 'block'
-  renderer.domElement.style.touchAction = 'pan-y'
+  renderer.domElement.style.touchAction = 'none'
   container.appendChild(renderer.domElement)
 
   const scene = new THREE.Scene()
@@ -381,17 +410,23 @@ export function createCity(container, { onEnter, reduceMotion = false } = {}) {
   const colliders = buildWorld(scene)
   const signals = buildSignals(scene)
 
-  // Player car.
+  // Player car. It runs on rails: north up the avenue, and at each intersection
+  // it can turn left or right into a section's lot, then rejoin the avenue.
   const player = {
     mesh: makeCar('#d97706'),
-    pos: new THREE.Vector3(LANE, 0, SOUTH_END - 6),
+    pos: new THREE.Vector3(LANE, 0, START_Z),
     yaw: Math.PI,
     v: 0,
-    route: null,
-    inLot: null,
+    mode: 'avenue', // avenue | entering | parked | leaving | wrapping
+    path: null,
+    s: 0,
+    dest: null, // lot being entered or parked in
+    queued: 0, // -1 left, 1 right, 0 straight at the next intersection
+    autopilot: null,
+    waiting: false,
   }
   scene.add(player.mesh)
-  const input = { up: false, down: false, left: false, right: false }
+  const input = { up: false, down: false }
 
   // Background traffic on the avenue.
   const npcs = NPC_COLORS.map((c, i) => {
@@ -413,103 +448,169 @@ export function createCity(container, { onEnter, reduceMotion = false } = {}) {
     camera.updateProjectionMatrix()
   }
 
-  const blocked = (x, z, r) => {
-    if (x < BOUNDS.minX + r || x > BOUNDS.maxX - r || z < BOUNDS.minZ + r || z > BOUNDS.maxZ - r) return true
-    if (colliders.some((c) => x > c.minX - r && x < c.maxX + r && z > c.minZ - r && z < c.maxZ + r)) return true
-    // Only block when the move brings the car closer to another car, so it can always back away.
-    return npcs.some((n) => {
-      const next = Math.hypot(n.x - x, n.z - z)
-      return next < r + 1.2 && next < Math.hypot(n.x - player.pos.x, n.z - player.pos.z)
-    })
+  const isGreen = (sg, axis, dist) => sg.phase === axis && (sg.sub === 'G' || (sg.sub === 'Y' && dist < 4))
+
+  // Next intersection still ahead of the car on the avenue (northbound).
+  const nextK = () => {
+    for (let k = 0; k < COUNT; k++) if (player.pos.z > zOf(k) + STOP - 0.1) return k
+    return null
   }
 
-  // Waypoints from wherever the car is to a destination lot, keeping to the right lane.
-  const planRoute = (dest) => {
-    const pts = []
-    const { x, z } = player.pos
-    const tz = zOf(dest.k)
-    if (Math.abs(x) > ROAD_W / 2 + 1) {
-      const s = Math.sign(x)
-      const k = Math.round(-z / GAP)
-      const kz = zOf(clamp(k, 0, COUNT - 1))
-      if (k === dest.k && s === dest.side) {
-        pts.push(new THREE.Vector3(dest.side * LOT_X, 0, tz))
-        return pts
-      }
-      const lane = kz + (s < 0 ? LANE : -LANE)
-      pts.push(new THREE.Vector3(s * (STOP + 4), 0, lane))
-      if (tz < kz) pts.push(new THREE.Vector3(LANE, 0, kz - STOP))
-      else if (tz > kz) pts.push(new THREE.Vector3(-LANE, 0, kz + STOP))
-    }
-    const startZ = pts.length ? pts[pts.length - 1].z : z
-    const north = tz < startZ - 1
-    const laneX = north ? LANE : -LANE
-    if (Math.abs(tz - startZ) > 1) pts.push(new THREE.Vector3(laneX, 0, tz + (north ? STOP + 3 : -(STOP + 3))))
-    const sideLane = tz + (dest.side < 0 ? -LANE : LANE)
-    pts.push(new THREE.Vector3(dest.side * (STOP + 3), 0, sideLane))
-    pts.push(new THREE.Vector3(dest.side * (SIDE_END - 2), 0, sideLane))
-    pts.push(new THREE.Vector3(dest.side * LOT_X, 0, tz))
-    return pts
+  const enterPath = (dest) => {
+    const z = zOf(dest.k)
+    const inLane = z + (dest.side < 0 ? -LANE : LANE)
+    const outLane = z - (inLane - z)
+    const loopX = dest.side * (LOT_X + 1)
+    return makePath(
+      [
+        [player.pos.x, player.pos.z],
+        [LANE, inLane],
+        [loopX, inLane],
+        [loopX, outLane],
+        [dest.side * (LOT_X - 3), outLane],
+      ],
+      5
+    )
+  }
+
+  const leavePath = (dest) => {
+    const z = zOf(dest.k)
+    const outLane = z + (dest.side < 0 ? LANE : -LANE)
+    const path = makePath(
+      [
+        [player.pos.x, player.pos.z],
+        [LANE, outLane],
+        [LANE, z - STOP - 6],
+      ],
+      5
+    )
+    // Hold at the side street's stop line until the signal turns green.
+    const i = path.pts.findIndex((p) => Math.abs(p.x) <= STOP + 2.2)
+    path.hold = { s: path.len[i], sg: signals[dest.k], axis: 'SIDE' }
+    return path
+  }
+
+  const startLeaving = () => {
+    if (player.mode !== 'parked') return
+    player.mode = 'leaving'
+    player.path = leavePath(player.dest)
+    player.s = 0
+    player.v = 0
+  }
+
+  // Move toward a target speed, capped so the car can always stop within `room`.
+  const approach = (target, room, dt) => {
+    const cap = Math.sqrt(2 * 26 * Math.max(0, room))
+    const goal = Math.min(target, cap)
+    if (goal > player.v) player.v = Math.min(goal, player.v + 16 * dt)
+    else player.v = Math.max(goal, player.v - (goal < player.v - 2 ? 34 : 10) * dt)
   }
 
   const stepPlayer = (dt) => {
-    let throttle = 0
-    let steer = 0
-    const manual = input.up || input.down || input.left || input.right
-    if (manual) player.route = null
+    player.waiting = false
 
-    if (player.route) {
-      const wp = player.route[0]
-      const dx = wp.x - player.pos.x
-      const dz = wp.z - player.pos.z
-      const dist = Math.hypot(dx, dz)
-      const diff = wrapAngle(Math.atan2(dx, dz) - player.yaw)
-      steer = clamp(diff * 2.2, -1, 1)
-      const last = player.route.length === 1
-      const target = last ? clamp(dist * 1.2, 0, 10) : Math.abs(diff) > 0.5 ? 6 : 14
-      throttle = player.v < target - 0.5 ? 1 : player.v > target + 1 ? -1 : 0
-      if (dist < (last ? 1.2 : 3)) {
-        player.route.shift()
-        if (!player.route.length) player.route = null
+    if (player.mode === 'avenue') {
+      const k = nextK()
+      const auto = player.autopilot
+      if (auto && k === auto.k) player.queued = auto.side
+      const want = auto ? 15 : input.up ? 18 : 0
+      let room = Infinity
+
+      if (k !== null) {
+        const sg = signals[k]
+        const stopZ = zOf(k) + STOP + 2.2
+        const dist = player.pos.z - stopZ
+        if (dist > -0.5 && !isGreen(sg, 'AVE', dist)) {
+          room = Math.max(0, dist)
+          if (dist < 16) {
+            sg.call.AVE = true
+            player.waiting = player.v < 0.5
+          }
+        }
       }
-    } else {
-      throttle = (input.up ? 1 : 0) - (input.down ? 1 : 0)
-      steer = (input.left ? 1 : 0) - (input.right ? 1 : 0)
-    }
+      // Don't rear-end the car ahead.
+      for (const n of npcs) {
+        if (n.dir < 0 && Math.abs(n.x - LANE) < 1) {
+          const gap = player.pos.z - n.z
+          if (gap > 0) room = Math.min(room, gap - 6)
+        }
+      }
 
-    if (throttle > 0) player.v += 18 * dt
-    else if (throttle < 0) player.v -= (player.v > 0 ? 32 : 12) * dt
-    else player.v -= Math.sign(player.v) * Math.min(Math.abs(player.v), 8 * dt)
-    player.v = clamp(player.v, -8, 22)
-    player.yaw += steer * 2.4 * clamp(player.v / 7, -1, 1) * dt
+      if (input.down && !auto) player.v = Math.max(0, player.v - 34 * dt)
+      else approach(want, room, dt)
+      player.pos.z -= player.v * dt
+      player.yaw = Math.PI
 
-    const nx = player.pos.x + Math.sin(player.yaw) * player.v * dt
-    const nz = player.pos.z + Math.cos(player.yaw) * player.v * dt
-    if (blocked(nx, nz, 1.6)) {
-      // Autopilot waits for the way to clear; a manual driver bounces off.
-      player.v = player.route ? 0 : player.v * -0.25
-    } else {
-      player.pos.set(nx, 0, nz)
+      // At the turn point, commit to the queued turn.
+      if (k !== null && player.queued && player.pos.z <= zOf(k) + STOP) {
+        const dest = DESTINATIONS.find((d) => d.k === k && d.side === player.queued)
+        player.queued = 0
+        player.mode = 'entering'
+        player.dest = dest
+        player.path = enterPath(dest)
+        player.s = 0
+      } else if (k !== null && player.pos.z <= zOf(k) + STOP) {
+        player.queued = 0
+      }
+
+      // The avenue loops: past the last block the car comes back in at the start.
+      if (player.pos.z < NORTH_END + 10) {
+        player.mode = 'wrapping'
+        renderer.domElement.style.transition = 'opacity .28s ease'
+        renderer.domElement.style.opacity = '0'
+        setTimeout(() => {
+          player.pos.set(LANE, 0, START_Z)
+          player.mode = 'avenue'
+          snapCamera = true
+          renderer.domElement.style.opacity = '1'
+        }, 300)
+      }
+    } else if (player.mode === 'entering' || player.mode === 'leaving') {
+      const path = player.path
+      // Entering, brake to park at the end; leaving, the path merges into the avenue so keep rolling.
+      let room = player.mode === 'entering' ? path.total - player.s : Infinity
+      if (path.hold && player.s < path.hold.s + 0.5) {
+        const dist = path.hold.s - player.s
+        if (!isGreen(path.hold.sg, path.hold.axis, dist)) {
+          room = Math.min(room, Math.max(0, dist))
+          if (dist < 16) path.hold.sg.call[path.hold.axis] = true
+          player.waiting = player.v < 0.5
+        }
+      }
+      approach(10, room, dt)
+      player.s = Math.min(path.total, player.s + player.v * dt)
+      const { x, z, yaw } = samplePath(path, player.s)
+      player.pos.set(x, 0, z)
+      player.yaw = yaw
+
+      if (player.s >= path.total - 0.05) {
+        if (player.mode === 'entering') {
+          player.mode = 'parked'
+          player.v = 0
+          const dest = player.dest
+          if (player.autopilot && player.autopilot.id !== dest.id) startLeaving()
+          else {
+            player.autopilot = null
+            onEnter?.(dest)
+          }
+        } else {
+          player.mode = 'avenue'
+          player.dest = null
+          player.yaw = Math.PI
+        }
+      }
+    } else if (player.mode === 'parked') {
+      player.v = 0
+      if (input.up || (player.autopilot && player.autopilot.id !== player.dest?.id)) startLeaving()
     }
 
     player.mesh.position.copy(player.pos)
     player.mesh.rotation.y = player.yaw
-    player.mesh.userData.tailMat.color.set(throttle < 0 && player.v > 0 ? '#ff2d55' : '#be123c')
+    player.mesh.userData.tailMat.color.set(player.waiting || input.down ? '#ff2d55' : '#be123c')
     for (const w of player.mesh.userData.wheels) w.rotation.x += (player.v * dt) / 0.4
-
-    // Entering a lot opens that section.
-    const lot = DESTINATIONS.find(
-      (d) => Math.abs(player.pos.x - d.side * LOT_X) < LOT_HALF && Math.abs(player.pos.z - zOf(d.k)) < LOT_HALF && Math.sign(player.pos.x) === d.side
-    )
-    if (lot && player.inLot !== lot.id) {
-      player.inLot = lot.id
-      onEnter?.(lot)
-    } else if (!lot) {
-      player.inLot = null
-    }
   }
 
-  // Detection: a car inside an approach zone, heading toward the intersection, places a call.
+  // Detection: a car inside an approach zone, heading toward the intersection, lights it up.
   const detect = () => {
     const fx = Math.sin(player.yaw)
     const fz = Math.cos(player.yaw)
@@ -522,6 +623,24 @@ export function createCity(container, { onEnter, reduceMotion = false } = {}) {
         zn.mesh.material.opacity += ((on ? 0.38 : 0) - zn.mesh.material.opacity) * 0.2
         if (on && !(sg.phase === zn.axis && sg.sub === 'G')) sg.call[zn.axis] = true
       }
+    }
+  }
+
+  let hudKey = ''
+  const reportHud = () => {
+    const k = player.mode === 'avenue' ? nextK() : null
+    const hud = {
+      mode: player.mode,
+      next: k,
+      queued: player.queued,
+      waiting: player.waiting,
+      lot: player.dest?.id ?? null,
+      autopilot: player.autopilot?.id ?? null,
+    }
+    const key = JSON.stringify(hud)
+    if (key !== hudKey) {
+      hudKey = key
+      onHud?.(hud)
     }
   }
 
@@ -557,13 +676,19 @@ export function createCity(container, { onEnter, reduceMotion = false } = {}) {
     }
   }
 
+  // GTA-style bird's-eye camera, kept a little ahead of the car so the next block is in view.
+  let snapCamera = true
   const placeCamera = (dt) => {
-    const look = player.pos.clone().add(new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).multiplyScalar(player.v * 0.35))
-    camTarget.lerp(look, Math.min(1, dt * 3))
-    const narrow = clamp(1.5 / camera.aspect, 1, 1.9)
-    const height = (58 + Math.abs(player.v) * 0.8) * narrow
-    camera.position.set(camTarget.x, height, camTarget.z + height * 0.38)
-    camera.lookAt(camTarget.x, 0, camTarget.z - 2)
+    const ahead = player.mode === 'parked' ? 0 : 7 + player.v * 0.3
+    const look = player.pos.clone().add(new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).multiplyScalar(ahead))
+    if (snapCamera) {
+      camTarget.copy(look)
+      snapCamera = false
+    } else camTarget.lerp(look, Math.min(1, dt * 2.5))
+    const narrow = clamp(1.4 / camera.aspect, 1, 2)
+    const height = (44 + player.v * 0.5) * narrow
+    camera.position.set(camTarget.x, height, camTarget.z + height * 0.3)
+    camera.lookAt(camTarget.x, 0, camTarget.z)
     sun.position.set(camTarget.x + 25, 50, camTarget.z + 15)
     sun.target.position.set(camTarget.x, 0, camTarget.z)
   }
@@ -575,6 +700,7 @@ export function createCity(container, { onEnter, reduceMotion = false } = {}) {
   resize()
   stepPlayer(0)
   placeCamera(1)
+  reportHud()
   renderer.render(scene, camera)
 
   let raf = 0
@@ -590,6 +716,7 @@ export function createCity(container, { onEnter, reduceMotion = false } = {}) {
     stepSignals(signals, dt)
     stepNpcs(dt)
     placeCamera(dt)
+    reportHud()
     renderer.render(scene, camera)
   }
   raf = requestAnimationFrame(loop)
@@ -602,16 +729,32 @@ export function createCity(container, { onEnter, reduceMotion = false } = {}) {
 
   return {
     setInput(key, down) {
-      if (key in input) input[key] = down
+      if (key === 'up' || key === 'down') {
+        input[key] = down
+        if (down) player.autopilot = null
+        return
+      }
+      if (!down || player.mode !== 'avenue') return
+      // Left/right signals the turn at the next intersection; press again to cancel.
+      player.autopilot = null
+      const side = key === 'left' ? -1 : 1
+      player.queued = player.queued === side ? 0 : side
     },
     setVisible(v) {
       visible = v
     },
+    // Drive to a lot on autopilot (from the street directory).
     goto(id) {
       const dest = DESTINATIONS.find((d) => d.id === id)
       if (!dest) return
-      player.inLot = null
-      player.route = planRoute(dest)
+      if (player.mode === 'parked' && player.dest?.id === id) {
+        onEnter?.(dest)
+        return
+      }
+      player.autopilot = dest
+    },
+    leave() {
+      startLeaving()
     },
     dispose() {
       cancelAnimationFrame(raf)
